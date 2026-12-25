@@ -37,6 +37,12 @@
     #controls { position:absolute; right:8vw; bottom:8vh; width:260px; font-family:"Arial Black",sans-serif; font-size:10px; letter-spacing:1px; line-height:2.2; text-align:right; opacity:.8; }
     kbd { display:inline-block; min-width:26px; margin-left:6px; border:1px solid #fff9; border-radius:3px; text-align:center; line-height:21px; }
     #countdown { position:fixed; inset:0; display:none; place-items:center; color:white; font-size:160px; text-shadow:8px 8px 0 var(--orange),0 8px 30px #000; z-index:5; }
+    #finish { position:fixed; inset:0; display:none; place-items:center; background:#1118; z-index:8; color:white; }
+    #finish.show { display:grid; }
+    .result { min-width:min(420px,88vw); text-align:center; border-left:5px solid var(--orange); background:#17201cdd; padding:32px; box-shadow:0 20px 60px #0007; backdrop-filter:blur(8px); }
+    .result h2 { margin:0 0 8px; font-size:48px; text-transform:uppercase; letter-spacing:-2px; }
+    .result .resultTime { font-family:"Arial Black",sans-serif; font-size:22px; color:#ffc0a6; }
+    .result button { margin-top:24px; background:var(--orange); color:white; padding:15px 22px; letter-spacing:2px; }
     #touch { display:none; position:fixed; inset:0; pointer-events:none; }
     .touchBtn { position:absolute; pointer-events:auto; width:78px; height:78px; border:2px solid #fff8; border-radius:50%; background:#1115; color:white; font-size:25px; }
     #leftTouch { left:22px; bottom:30px } #rightTouch { left:112px; bottom:30px }
@@ -58,6 +64,7 @@
     <div id="controls">ACELERAR <kbd>W</kbd> / <kbd>↑</kbd><br>FRENAR <kbd>S</kbd> / <kbd>↓</kbd><br>VOLANTE <kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></div>
   </div>
   <div id="countdown">3</div>
+  <div id="finish"><div class="result"><h2>Meta completada</h2><div id="finishTime" class="resultTime">00:00.000</div><div id="finishBest" class="subtitle">MEJOR TIEMPO</div><button id="again">VOLVER A CORRER</button></div></div>
   <div id="touch"><button id="leftTouch" class="touchBtn">◀</button><button id="rightTouch" class="touchBtn">▶</button><button id="brakeTouch" class="touchBtn">▼</button><button id="gasTouch" class="touchBtn">▲</button></div>
 
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
@@ -76,7 +83,8 @@
 
     const mats={road:new THREE.MeshStandardMaterial({color:0x6a6660,roughness:.95}), dirt:new THREE.MeshStandardMaterial({color:0x765b43,roughness:1}), grass:new THREE.MeshStandardMaterial({color:0x587948,roughness:1}), snow:new THREE.MeshStandardMaterial({color:0xe9ece5,roughness:.9}), rock:new THREE.MeshStandardMaterial({color:0x77766d,roughness:1})};
     const tracks=[];
-    let mapIndex=0, started=false, countdown=0, elapsed=0, bestLap=0;
+    let mapIndex=0, started=false, countdown=0, elapsed=0, finished=false;
+    const bestTimes=[null,null,null];
     const mapNames=['Sierra Verde','Bosque Rojo','Pico Blanco'];
 
     function trackPoint(t){
@@ -134,9 +142,11 @@
     addEventListener('gamepadconnected',e=>gamepadIndex=e.gamepad.index); addEventListener('gamepaddisconnected',()=>gamepadIndex=null);
 
     document.getElementById('start').onclick=startGame;
+    document.getElementById('again').onclick=()=>{document.getElementById('finish').classList.remove('show');startGame();};
     document.getElementById('mapBtn').onclick=()=>{mapIndex=(mapIndex+1)%3;makeWorld();document.getElementById('stageName').textContent=mapNames[mapIndex];document.querySelector('.stage').childNodes[0].nodeValue='ESTÁGIO 0'+(mapIndex+1)+' ';};
 
-    function startGame(){if(started||countdown)return;document.getElementById('menu').classList.add('hidden');countdown=3;elapsed=0;distance=0;speed=0;car.position.set(0,0,5);heading=0;const cd=document.getElementById('countdown');cd.style.display='grid';const timer=setInterval(()=>{if(countdown>1){countdown--;cd.textContent=countdown}else if(countdown===1){countdown=0;cd.textContent='¡YA!';started=true;setTimeout(()=>cd.style.display='none',500);clearInterval(timer)}},700);}
+    function formatTime(t){const m=Math.floor(t/60),s=Math.floor(t%60),ms=Math.floor((t%1)*1000);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+String(ms).padStart(3,'0');}
+    function startGame(){if(countdown|| (started&&!finished))return;document.getElementById('menu').classList.add('hidden');document.getElementById('finish').classList.remove('show');countdown=3;finished=false;started=false;elapsed=0;distance=0;speed=0;car.position.set(0,0,5);heading=0;const cd=document.getElementById('countdown');cd.style.display='grid';const timer=setInterval(()=>{if(countdown>1){countdown--;cd.textContent=countdown}else if(countdown===1){countdown=0;cd.textContent='¡YA!';started=true;setTimeout(()=>cd.style.display='none',500);clearInterval(timer)}},700);}
 
     function update(dt){
       let accel=0, steer=0, brake=0;
@@ -152,10 +162,13 @@
         // keep to a natural stage corridor
         const nearest=trackPoint(car.position.z/3.2); const off=Math.abs(car.position.x-nearest.x); if(off>10)speed*=1-off>.2?.995:.98;
         car.position.x=Math.max(-42,Math.min(42,car.position.x));
-        distance+=Math.abs(speed)*dt;elapsed+=dt;
+        distance+=Math.max(0,speed)*dt;elapsed+=dt;
         for(const w of wheels)w.rotation.x-=speed*dt/.58;
+        if(distance>=420&&car.position.z>200){finishStage();}
       }
-      // chase camera
+      function finishStage(){if(finished)return;finished=true;started=false;const old=bestTimes[mapIndex];if(old===null||elapsed<old)bestTimes[mapIndex]=elapsed;document.getElementById('finishTime').textContent=formatTime(elapsed);document.getElementById('finishBest').textContent='MEJOR: '+formatTime(bestTimes[mapIndex]);document.getElementById('finish').classList.add('show');}
+
+    // chase camera
       const targetPos=new THREE.Vector3(car.position.x-Math.sin(heading)*9,5.2,car.position.z-Math.cos(heading)*9);
       camera.position.lerp(targetPos,1-Math.pow(.001,dt));camera.lookAt(car.position.x,1.2,car.position.z+Math.cos(heading)*5);
       // hud
